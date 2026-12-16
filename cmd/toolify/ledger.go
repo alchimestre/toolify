@@ -35,7 +35,7 @@ type agreement struct {
 	differences []string
 }
 
-func ledger(surveyPath, verdictsPath string, out io.Writer) error {
+func ledger(surveyPath, verdictsPath, projectRoot string, out io.Writer) error {
 	review, err := loadAudit(surveyPath, verdictsPath)
 	if err != nil {
 		return err
@@ -51,7 +51,7 @@ func ledger(surveyPath, verdictsPath string, out io.Writer) error {
 			Verdict:      given.Verdict,
 			Form:         given.Form,
 			EnforcedBy:   given.EnforcedBy,
-			EnforcerFile: given.EnforcerFile,
+			EnforcerFile: relativeTo(projectRoot, given.EnforcerFile),
 			EnforcerText: given.EnforcerText,
 		})
 	}
@@ -65,11 +65,13 @@ func check(ledgerPath string, out io.Writer) error {
 	}
 	var problems []string
 	hardCount := 0
+	ledgerDirectory := filepath.Dir(ledgerPath)
 	for _, line := range lines {
 		if line.Verdict != verdictHard {
 			continue
 		}
 		hardCount++
+		line.EnforcerFile = inDirectory(ledgerDirectory, line.EnforcerFile)
 		if problem := enforcerProblem(line); problem != "" {
 			problems = append(problems, fmt.Sprintf("%q: %s", line.Text, problem))
 		}
@@ -96,6 +98,27 @@ func enforcerProblem(line entry) string {
 		return fmt.Sprintf("enforcer_file %s does not contain %q", line.EnforcerFile, line.EnforcerText)
 	}
 	return ""
+}
+
+// A path outside the project stays as given: a chain of ".." breaks when the project moves.
+func relativeTo(projectRoot, path string) string {
+	absoluteRoot, rootErr := filepath.Abs(projectRoot)
+	absolutePath, pathErr := filepath.Abs(path)
+	if path == "" || rootErr != nil || pathErr != nil {
+		return path
+	}
+	relative, err := filepath.Rel(absoluteRoot, absolutePath)
+	if err != nil || !filepath.IsLocal(relative) {
+		return path
+	}
+	return relative
+}
+
+func inDirectory(directory, path string) string {
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(directory, path)
 }
 
 func applyLedger(records []record, targets []string) error {
@@ -132,6 +155,7 @@ func settledByText(targets []string) (map[string]entry, error) {
 		}
 		for _, line := range lines {
 			if slices.Contains(settledVerdicts, line.Verdict) {
+				line.EnforcerFile = inDirectory(target, line.EnforcerFile)
 				settled[line.Text] = line
 			}
 		}

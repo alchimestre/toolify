@@ -37,6 +37,7 @@ NEVER push with --force.
 	codeFile    = "reply = client.messages.create(model=name)\nTOOL = {\"description\": \"Refund. reason must be one of late or lost.\"}\n"
 	ledgerLines = `{"text":"Return exactly one JSON object.","verdict":"prose"}
 {"text":"Never edit the files you audit.","verdict":"pass","form":"tool_list"}
+{"text":"Never guess the label.","verdict":"hard","enforced_by":"the caller","enforcer_file":"app.py"}
 `
 
 	rankedVerdicts = `
@@ -90,7 +91,8 @@ func TestSurveyMergesSourcesAndFlagsContext(t *testing.T) {
 			At: at("bench/arms/a.md:1", "bench/arms/link.md:1", "skills/demo/SKILL.md:7", "skills/demo/SKILL.md:15")},
 		{Kind: kindCandidate, ID: "c3", Text: "Return exactly one JSON object.", LedgerVerdict: verdictProse,
 			At: at("bench/arms/a.md:2", "bench/arms/link.md:2", "skills/demo/SKILL.md:8")},
-		{Kind: kindCandidate, ID: "c4", Text: "Never guess the label.", At: at("prompts/triage.txt:1")},
+		{Kind: kindCandidate, ID: "c4", Text: "Never guess the label.", At: at("prompts/triage.txt:1"),
+			LedgerVerdict: verdictHard, EnforcedBy: "the caller", EnforcerFile: filepath.Join(root, "app.py")},
 		{Kind: kindCandidate, ID: "c5", Text: "- Use pnpm for installs.", At: at("rules/style.md:1")},
 		{Kind: kindCandidate, ID: "c6", Text: "NEVER push with --force.", Emphasis: 2, At: at("skills/demo/SKILL.md:10")},
 		{Kind: kindCandidate, ID: "c7", Text: "# must stay in the fence", InFence: true, At: at("skills/demo/SKILL.md:13")},
@@ -219,7 +221,7 @@ func TestRecordedBreaksOutrankTheNumberOfConstraints(t *testing.T) {
 func TestLedgerKeepsSurveyedVerdictsAndCheckFindsAMissingEnforcer(t *testing.T) {
 	surveyPath, verdictsPath, root := auditFiles(t, rankedSurvey, rankedVerdicts)
 	var output bytes.Buffer
-	if err := ledger(surveyPath, verdictsPath, &output); err != nil {
+	if err := ledger(surveyPath, verdictsPath, root, &output); err != nil {
 		t.Fatal(err)
 	}
 	ledgerPath := filepath.Join(root, ledgerName)
@@ -231,7 +233,7 @@ func TestLedgerKeepsSurveyedVerdictsAndCheckFindsAMissingEnforcer(t *testing.T) 
 		t.Fatal(err)
 	}
 	enforcer := filepath.Join(root, "agent.md")
-	hard := entry{Text: "Never edits.", Verdict: verdictHard, EnforcedBy: "tools: line", EnforcerFile: enforcer, EnforcerText: "tools: read"}
+	hard := entry{Text: "Never edits.", Verdict: verdictHard, EnforcedBy: "tools: line", EnforcerFile: "agent.md", EnforcerText: "tools: read"}
 	surveyedCandidates := len(rankedSurvey) - 1
 	isHardLine := func(line entry) bool { return reflect.DeepEqual(line, hard) }
 	if len(lines) != surveyedCandidates || !slices.ContainsFunc(lines, isHardLine) {

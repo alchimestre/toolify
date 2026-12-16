@@ -62,7 +62,7 @@ The skill runs `survey` and `report`; the agent writes the verdicts between them
 |---|---|
 | `toolify survey [target...]` | One JSON record per line: instruction lines merged by text, tool lists, LLM call sites, enforcement paths |
 | `toolify report [-breaks <counts.json>] <survey> <verdicts>` | The ranked report, or every reason the verdicts were rejected |
-| `toolify ledger <survey> <verdicts>` | The verdicts keyed by line text |
+| `toolify ledger <survey> <verdicts> [project]` | The verdicts keyed by line text, each enforcer path relative to the project directory |
 | `toolify check [ledger]` | An error for each hard constraint whose enforcer is gone |
 | `toolify score <survey> <verdicts> <reference>` | Agreement of the verdicts with a labels file or another run's ledger |
 
@@ -70,14 +70,14 @@ The skill runs `survey` and `report`; the agent writes the verdicts between them
 
 A ledger keeps the verdicts between runs. The next survey marks the lines it settles, and `toolify check` fails when the file that enforces a hard constraint is gone.
 
-1. Save it from the project root, surveyed as `.`, with the command the report prints under "Next run".
+1. Save it in the project directory, with the command the report prints under "Next run".
 
 ```sh
-toolify ledger <survey> <verdicts> > toolify.ledger.jsonl
+toolify ledger <survey> <verdicts> <project> > <project>/toolify.ledger.jsonl
 ```
 
 2. Commit `toolify.ledger.jsonl`.
-3. Run the check in CI.
+3. Run the check in CI, from the project directory.
 
 ```sh
 toolify check
@@ -169,6 +169,7 @@ Use one of the first three when you want a working hook today or violation count
 - LLM calls through a house wrapper or an SDK the survey does not name are missed unless the request names the wrapper.
 - Without a break-count file, a rule the model never breaks ranks like one it breaks daily.
 - A break count reaches a rule through its `source` file and line: a line that moved since the count scores 0.
-- The ledger stores paths as surveyed: create it from the project root.
+- An enforcer outside the project directory is stored as written: `toolify check` finds it on that machine only.
 - Harness mechanisms are verified per harness: a hard form found only in another harness's docs goes under "Unverified mechanism".
-- Status: experimental. Two runs on the corpus agreed with 55 of its 56 labels and with each other on every verdict; they named the same hard form for 30 of 34 shared passes.
+- Status: experimental. Two runs on the corpus gave the same verdict on all 56 lines and the same `form` on 30 of 34 shared passes.
+- The corpus labels were corrected from those two runs: their agreement with the labels (55 of 56) is not a held-out score.

@@ -19,9 +19,9 @@ const (
 	nextRunSection = `
 ## Next run
 
-Save the verdicts from the project root; the next survey marks the lines they settle:
+Save the verdicts in the project directory; the next survey of it marks the lines they settle:
 
-    toolify ledger %s %s > %s
+    toolify ledger %s %s <project> > <project>/%s
 `
 )
 

@@ -19,8 +19,9 @@ const (
       print the candidates as JSON lines (default target: the current directory)
   toolify report [-breaks <counts.json>] <survey> <verdicts>
       check the verdicts and print the report
-  toolify ledger <survey> <verdicts>
-      print the verdicts keyed by text, to save as toolify.ledger.jsonl
+  toolify ledger <survey> <verdicts> [project]
+      print the verdicts keyed by text, to save as <project>/toolify.ledger.jsonl
+      (default project: the current directory)
   toolify check [ledger]
       fail when the enforcer of a hard constraint is gone (default: toolify.ledger.jsonl)
   toolify score <survey> <verdicts> <reference>
@@ -83,10 +84,15 @@ func runReport(args []string) error {
 }
 
 func runLedger(paths []string) error {
-	if len(paths) != surveyAndVerdicts {
+	projectRoot := "."
+	switch len(paths) {
+	case surveyAndVerdicts:
+	case surveyAndVerdicts + 1:
+		projectRoot = paths[surveyAndVerdicts]
+	default:
 		return errUsage
 	}
-	return ledger(paths[0], paths[1], os.Stdout)
+	return ledger(paths[0], paths[1], projectRoot, os.Stdout)
 }
 
 func runCheck(paths []string) error {
