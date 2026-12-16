@@ -27,7 +27,7 @@ Each line of `survey.jsonl` is one record:
 
 | `kind` | Is | Do |
 |---|---|---|
-| `candidate` | An instruction line, once per distinct text, with every `file:line` in `at` | Give it one verdict in step 4 |
+| `candidate` | An instruction line, once per distinct text, with every `file:line` in `at` | Give it one verdict in step 4. One that carries `verdict` was settled by the project's ledger: leave it out of step 8, or give it a verdict to overrule the ledger |
 | `tool_list` | A file's `tools:`, `allowed-tools:` or `disallowed-tools:` line with its list | Nothing: it is the file's hard tool list, not a candidate |
 | `llm_call` | A line that looks like an LLM call | Step 2 |
 | `enforcement` | A hook, CI or harness config path that exists | Step 3 |
@@ -42,17 +42,17 @@ Each line of `survey.jsonl` is one record:
 
 | Record | Fields |
 |---|---|
-| Verdict | `id`, `verdict`. `hard` adds `enforced_by`. `pass` adds `form` and `change`, a name you choose for the change that holds it |
-| Candidate you add: from step 2, or a further constraint on one line | A verdict with an `id` the survey did not use, plus `at` (`file:line`) and `text` |
-| Change | `change`, `build` (what to build, one line), `lives_in` (file and function, file and line for a script without functions, or config key) or else `looked_for` (what you searched), `damage` (`irreversible`: lost data, rewritten history, leaked secrets; else `reversible`), `prose_after` (lines that shrink or go), `bypass_left` |
+| Verdict | `id`, `verdict`. `hard` adds `enforced_by` (what holds it), `enforcer_file` (the file that holds it: its whole path as an `at` entry writes it, without the line number) and, when one literal in that file holds it, `enforcer_text`. `pass` adds `form` and `change`, a name you choose for the change that holds it |
+| Candidate you add: from step 2, or a further constraint on one line | A verdict with an `id` the survey did not use, plus `at` (one `"file:line"` string, or a list of them) and `text` |
+| Change | `change`, `build` (what to build, one line), `lives_in` (file and function, file and line for a script without functions, or config key) or else `looked_for` (what you searched), `proof` (with `lives_in`: a command that fails today and passes once the change is built; write it, never run it), `damage` of one break of a constraint it holds (`irreversible`: lost data, rewritten history, leaked secrets; else `reversible`), `prose_after` (lines that shrink or go), `bypass_left` |
 
 ```json
 {"id":"c7","verdict":"pass","form":"tool_precondition","change":"lock"}
-{"id":"c12","verdict":"hard","enforced_by":"tools: line in agents/reviewer.md"}
-{"change":"lock","build":"`run` takes a lock file and refuses a second pass","lives_in":"src/cli.py run","damage":"reversible","prose_after":"SKILL.md:41 and agent.md:12 go","bypass_left":"a pass started outside the CLI"}
+{"id":"c12","verdict":"hard","enforced_by":"the tool list has no edit tool","enforcer_file":"./agents/reviewer.md","enforcer_text":"tools:"}
+{"change":"lock","build":"`run` takes a lock file and refuses a second pass","lives_in":"src/cli.py run","proof":"src/cli.py run & src/cli.py run","damage":"reversible","prose_after":"SKILL.md:41 and agent.md:12 go","bypass_left":"a pass started outside the CLI"}
 ```
 
-9. Run the report and print its output unchanged. It rejects verdicts that do not add up and names each problem: fix the file and rerun.
+9. Run the report and print its output unchanged. It rejects verdicts that do not add up and names each problem: fix the file and rerun. The request gives a break-count file (the `count --json` output of rules-to-guards): add `-breaks <file>` before the two paths.
 
 ```sh
 toolify report <work>/survey.jsonl <work>/verdicts.jsonl
@@ -106,7 +106,7 @@ An "unless asked" or "only when asked" condition: the hard form takes the reques
 
 # Report
 
-`toolify report` prints four sections.
+`toolify report` prints five sections.
 
 | Section | Holds |
 |---|---|
@@ -114,18 +114,22 @@ An "unless asked" or "only when asked" condition: the hard form takes the reques
 | Unverified mechanism | Every change with `looked_for` |
 | Already hard | Every `hard` candidate with what enforces it |
 | Counts | Candidates listed (the ones you add included), dropped, kept as prose, already hard, passed |
+| Next run | The command that saves the verdicts as the project's ledger |
 
-Rank order: irreversible damage, then the number of constraints the change holds, then emphasis (capitals, a `<critical>` block, the same line twice in one file), then the order of the Hard forms tables.
+Rank order: irreversible damage, then the breaks a break-count file records, then the number of constraints the change holds, then emphasis (capitals, a `<critical>` block, the same line twice in one file), then the order of the Hard forms tables.
 
 # Limits
 
-- A constraint without one of the marker words is not listed: "No prose sections", "planning notes stay local".
+- A constraint without a marker word is listed only as a list item that starts with an imperative verb or `No`: "planning notes stay local" is missed.
+- A prompt outside Markdown is read only in a `prompt/` or `prompts/` directory, or when its file name contains `prompt`.
+- A tool description in code is listed only when `description` and its marker word, or `one of`, sit on one line.
+- The ledger matches a line by its exact text: an edited line is a new candidate.
 - A candidate with `in_fence` sits inside a code fence: it counts as `dropped` unless you give it a verdict.
-- `README`, `CHANGELOG`, `LICENSE`, `docs/`, `.scratch/` and dependency directories are skipped: instructions a model is sent to read there are missed.
+- `README`, `CHANGELOG`, `LICENSE`, `docs/`, `.scratch/`, `testdata/` and dependency directories are skipped: instructions a model is sent to read there are missed.
 - A git-ignored instruction file is read only when named `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md` or `SKILL.md`, or when it sits directly in `agent/`, `agents/`, `rules/` or `commands/`.
 - An LLM call through a house wrapper, an SDK the survey does not name, or a URL read from config is missed: search for the wrapper's name yourself and add its candidates in step 8.
 - An `llm_call` record matches a name, not behaviour: drop pattern strings, wrappers, mocks and forwarding code before step 2.
-- Session history is not read: a constraint the model never breaks ranks like one it breaks daily.
+- Session history is read only as a break-count file: without one, a constraint the model never breaks ranks like one it breaks daily.
 - A hook sees one tool call. A constraint on order across calls ("run the tests before committing") needs state the hook does not have: name that in `bypass_left`.
 - A command pattern misses a command built at run time or a script the agent writes then runs.
 - A sampling setting (temperature, seed) does not make a call repeatable: only code or a stored answer does.

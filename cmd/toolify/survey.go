@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,8 +20,12 @@ const (
 	kindLLMCall     = "llm_call"
 	kindEnforcement = "enforcement"
 
-	markerWords = `\b(never|must|always|do not|don.t|should not|shouldn.t|only|at most|no more than|exactly|required|forbidden|avoid|refuse\w*)\b`
-	toolListKey = `^(tools|allowed-tools|disallowed-tools):`
+	markerWords = `(?i)\b(never|must|always|do not|don.t|should not|shouldn.t|only|at most|no more than|exactly|required|forbidden|avoid|refuse\w*)\b`
+	toolListKey = `(?i)^(tools|allowed-tools|disallowed-tools):`
+	// Case-sensitive on purpose: a lower-case `- name:` or `- run:` is a YAML key, not an instruction.
+	imperativeItem   = `^\s*(?:[-*]|\d+\.)\s+(?:\*\*)?(Use|Keep|Write|Run|Prefer|Put|Add|Ask|Read|Return|Report|Leave|Take|Follow|Describe|Omit|Skip|Give|Verify|Include|Preserve|Treat|Wrap|Delete|Install|Stop|Check|Pass|Set|Call|Name|State|Mark|Cut|Drop|Show|List|No)\s`
+	descriptionStart = `(?i)(\bdescription["']?\s*[:=]|\.describe\()\s*\w?["'\x60]`
+	setOfValues      = `(?i)\bone of\b`
 
 	candidateIDPrefix = "c"
 	criticalOpen      = "<critical>"
@@ -33,8 +36,16 @@ const (
 )
 
 var (
-	marker   = regexp.MustCompile(`(?i)` + markerWords)
-	toolList = regexp.MustCompile(`(?i)` + toolListKey)
+	marker   = regexp.MustCompile(markerWords)
+	toolList = regexp.MustCompile(toolListKey)
+
+	codeFileGlobs = []string{
+		"-g", "*.{py,ts,tsx,js,mjs,go,rs,sh}",
+		"-g", "!**/{test,tests,__tests__}/**",
+		"-g", "!testdata/",
+		"-g", "!*.{test,spec}.*",
+		"-g", "!*_test.go",
+	}
 
 	fenceDelimiters  = []string{"```", "~~~"}
 	enforcementPaths = []string{
@@ -50,12 +61,18 @@ type record struct {
 	At       []string `json:"at"`
 	InFence  bool     `json:"in_fence,omitempty"`
 	Emphasis int      `json:"emphasis,omitempty"`
+
+	LedgerVerdict string `json:"verdict,omitempty"`
+	EnforcedBy    string `json:"enforced_by,omitempty"`
+	EnforcerFile  string `json:"enforcer_file,omitempty"`
+	EnforcerText  string `json:"enforcer_text,omitempty"`
 }
 
 type hit struct {
-	file string
-	line int
-	text string
+	file   string
+	line   int
+	text   string
+	inCode bool
 }
 
 func (found hit) ref() string {
@@ -83,6 +100,9 @@ func survey(targets []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := applyLedger(records, targets); err != nil {
+		return err
+	}
 	calls, err := ripgrep(llmCallArgs(targets))
 	if err != nil {
 		return err
@@ -92,7 +112,7 @@ func survey(targets []string, out io.Writer) error {
 		records = append(records, lead)
 	}
 	records = append(records, enforcementRecords(targets)...)
-	return writeRecords(out, records)
+	return writeJSONLines(out, records)
 }
 
 func instructionHits(targets []string) ([]hit, error) {
@@ -104,13 +124,21 @@ func instructionHits(targets []string) ([]hit, error) {
 		}
 		all = append(all, hits...)
 	}
+	described, err := ripgrep(describedArgs(targets))
+	if err != nil {
+		return nil, err
+	}
+	for _, found := range described {
+		found.inCode = true
+		all = append(all, found)
+	}
 	slices.SortFunc(all, func(left, right hit) int {
 		return cmp.Or(strings.Compare(left.file, right.file), cmp.Compare(left.line, right.line))
 	})
 	return slices.Compact(all), nil
 }
 
-// rg lets a later glob override an earlier one: the include glob must stay ahead of the exclusions.
+// rg lets a later glob override an earlier one: the include globs must stay ahead of the exclusions.
 func instructionArgs(targets []string) [][]string {
 	tracked := []string{"-g", "*.{md,mdc}"}
 	gitIgnored := []string{
@@ -118,33 +146,46 @@ func instructionArgs(targets []string) [][]string {
 		"-g", "{AGENTS,CLAUDE,CLAUDE.local,GEMINI,SKILL}.md",
 		"-g", "**/{agent,agents,rules,commands}/*.{md,mdc}",
 	}
+	promptFiles := []string{
+		"-g", "*.prompt",
+		"-g", "*prompt*.{txt,yaml,yml,json,toml,j2,jinja}",
+		"-g", "**/{prompt,prompts}/**/*.{txt,yaml,yml,json,toml,j2,jinja}",
+	}
 	soft := []string{
-		"-i", "-L", "--hidden",
+		"-L", "--hidden",
 		"-g", "!{README,CHANGELOG,LICENSE}*",
-		"-g", "!{.git,.scratch,.venv,venv,node_modules,vendor,dist,build,docs}/",
+		"-g", "!{.git,.scratch,.venv,venv,node_modules,vendor,dist,build,docs,testdata}/",
 		"-e", markerWords,
 		"-e", toolListKey,
+		"-e", imperativeItem,
 		"--",
 	}
 	return [][]string{
 		slices.Concat(tracked, soft, targets),
 		slices.Concat(gitIgnored, soft, targets),
+		slices.Concat(promptFiles, soft, targets),
 	}
+}
+
+func describedArgs(targets []string) []string {
+	described := []string{
+		"-L",
+		"-e", descriptionStart + `.*` + markerWords,
+		"-e", descriptionStart + `.*` + setOfValues,
+		"--",
+	}
+	return slices.Concat(codeFileGlobs, described, targets)
 }
 
 func llmCallArgs(targets []string) []string {
 	calls := []string{
 		"-L",
-		"-g", "*.{py,ts,tsx,js,mjs,go,rs,sh}",
-		"-g", "!**/{test,tests,__tests__}/**",
-		"-g", "!*.{test,spec}.*",
-		"-g", "!*_test.go",
 		"-e", `\b(messages\.(create|stream)|chat\.completions|responses\.create|generate(Text|Object)|streamText|generate_?[cC]ontent|completion\(|(llm|model|chain|client|agent)\w*\.invoke\()`,
 		"-e", `(api\.anthropic\.com|api\.openai\.com|openrouter\.ai|generativelanguage\.googleapis|localhost:11434|/v1/messages|/chat/completions)`,
 		"-e", `\b(claude|omp|codex|gemini|ollama)["',]*\s+["']?(-p|--print|exec|run)\b`,
 		"--",
 	}
-	return slices.Concat(calls, targets)
+	return slices.Concat(codeFileGlobs, calls, targets)
 }
 
 func ripgrep(args []string) ([]hit, error) {
@@ -200,7 +241,9 @@ func instructionRecords(hits []hit) ([]record, error) {
 		if _, seen := placesByText[text]; !seen {
 			textsInOrder = append(textsInOrder, text)
 		}
-		here := place{hit: found, fenced: layout.fenced[lineIndex], critical: layout.critical[lineIndex]}
+		// A code file can hold a fence inside a string literal; only a document's fences mark an example.
+		fenced := layout.fenced[lineIndex] && !found.inCode
+		here := place{hit: found, fenced: fenced, critical: layout.critical[lineIndex]}
 		placesByText[text] = append(placesByText[text], here)
 	}
 	for index, text := range textsInOrder {
@@ -316,15 +359,4 @@ func enforcementRecords(targets []string) []record {
 		}
 	}
 	return records
-}
-
-func writeRecords(out io.Writer, records []record) error {
-	encoder := json.NewEncoder(out)
-	encoder.SetEscapeHTML(false)
-	for _, line := range records {
-		if err := encoder.Encode(line); err != nil {
-			return err
-		}
-	}
-	return nil
 }

@@ -15,6 +15,14 @@ const (
 	verdictProse   = "prose"
 	verdictHard    = "hard"
 	verdictPass    = "pass"
+
+	nextRunSection = `
+## Next run
+
+Save the verdicts from the project root; the next survey marks the lines they settle:
+
+    toolify ledger %s %s > %s
+`
 )
 
 var (
@@ -30,24 +38,29 @@ var (
 )
 
 type entry struct {
-	ID         string `json:"id"`
-	Verdict    string `json:"verdict"`
-	EnforcedBy string `json:"enforced_by"`
-	Form       string `json:"form"`
-	Change     string `json:"change"`
-	At         string `json:"at"`
-	Text       string `json:"text"`
-	Build      string `json:"build"`
-	LivesIn    string `json:"lives_in"`
-	LookedFor  string `json:"looked_for"`
-	Damage     string `json:"damage"`
-	ProseAfter string `json:"prose_after"`
-	BypassLeft string `json:"bypass_left"`
+	ID           string `json:"id,omitempty"`
+	Text         string `json:"text,omitempty"`
+	At           places `json:"at,omitempty"`
+	Verdict      string `json:"verdict,omitempty"`
+	Form         string `json:"form,omitempty"`
+	Change       string `json:"change,omitempty"`
+	EnforcedBy   string `json:"enforced_by,omitempty"`
+	EnforcerFile string `json:"enforcer_file,omitempty"`
+	EnforcerText string `json:"enforcer_text,omitempty"`
+	Build        string `json:"build,omitempty"`
+	LivesIn      string `json:"lives_in,omitempty"`
+	LookedFor    string `json:"looked_for,omitempty"`
+	Proof        string `json:"proof,omitempty"`
+	Damage       string `json:"damage,omitempty"`
+	ProseAfter   string `json:"prose_after,omitempty"`
+	BypassLeft   string `json:"bypass_left,omitempty"`
 }
 
 type judged struct {
 	record
 	verdict *entry
+	added   bool
+	breaks  int
 }
 
 type change struct {
@@ -56,21 +69,39 @@ type change struct {
 }
 
 type audit struct {
-	candidates []*judged
-	byID       map[string]*judged
-	changes    []*change
-	byName     map[string]*change
-	problems   []string
+	candidates    []*judged
+	byID          map[string]*judged
+	changes       []*change
+	byName        map[string]*change
+	problems      []string
+	breaksCounted bool
 }
 
-func report(surveyPath, verdictsPath string, out io.Writer) error {
-	records, err := readJSONLines[record](surveyPath)
+func report(surveyPath, verdictsPath, breaksPath string, out io.Writer) error {
+	review, err := loadAudit(surveyPath, verdictsPath)
 	if err != nil {
 		return err
 	}
+	if breaksPath != "" {
+		if err := review.countBreaks(breaksPath); err != nil {
+			return err
+		}
+	}
+	if _, err := io.WriteString(out, review.render()); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, nextRunSection, surveyPath, verdictsPath, ledgerName)
+	return err
+}
+
+func loadAudit(surveyPath, verdictsPath string) (*audit, error) {
+	records, err := readJSONLines[record](surveyPath)
+	if err != nil {
+		return nil, err
+	}
 	entries, err := readJSONLines[entry](verdictsPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	review := newAudit(records)
 	for _, line := range entries {
@@ -78,10 +109,9 @@ func report(surveyPath, verdictsPath string, out io.Writer) error {
 	}
 	review.settle()
 	if len(review.problems) > 0 {
-		return fmt.Errorf("verdicts rejected, fix each and rerun:\n- %s", strings.Join(review.problems, "\n- "))
+		return nil, fmt.Errorf("verdicts rejected, fix each and rerun:\n- %s", strings.Join(review.problems, "\n- "))
 	}
-	_, err = io.WriteString(out, review.render())
-	return err
+	return review, nil
 }
 
 func readJSONLines[T any](path string) ([]T, error) {
@@ -103,6 +133,17 @@ func readJSONLines[T any](path string) ([]T, error) {
 	return values, nil
 }
 
+func writeJSONLines[T any](out io.Writer, values []T) error {
+	encoder := json.NewEncoder(out)
+	encoder.SetEscapeHTML(false)
+	for _, value := range values {
+		if err := encoder.Encode(value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func newAudit(records []record) *audit {
 	review := &audit{byID: map[string]*judged{}, byName: map[string]*change{}}
 	for _, surveyed := range records {
@@ -118,6 +159,20 @@ func (review *audit) add(candidate record) *judged {
 	review.candidates = append(review.candidates, added)
 	review.byID[candidate.ID] = added
 	return added
+}
+
+// A verdicts file gives `at` as one string or, copied from the survey, as a list.
+type places []string
+
+func (at *places) UnmarshalJSON(data []byte) error {
+	var single string
+	if json.Unmarshal(data, &single) != nil {
+		return json.Unmarshal(data, (*[]string)(at))
+	}
+	if single != "" {
+		*at = places{single}
+	}
+	return nil
 }
 
 func (review *audit) reject(format string, args ...any) {
@@ -138,11 +193,12 @@ func (review *audit) apply(line entry) {
 func (review *audit) judge(line entry) {
 	candidate, surveyed := review.byID[line.ID]
 	switch {
-	case !surveyed && (line.At == "" || line.Text == ""):
+	case !surveyed && (len(line.At) == 0 || line.Text == ""):
 		review.reject("%s: not in the survey; a candidate you add needs at and text", line.ID)
 		return
 	case !surveyed:
-		candidate = review.add(record{Kind: kindCandidate, ID: line.ID, Text: line.Text, At: []string{line.At}})
+		candidate = review.add(record{Kind: kindCandidate, ID: line.ID, Text: line.Text, At: line.At})
+		candidate.added = true
 	case candidate.verdict != nil:
 		review.reject("%s: two verdicts", line.ID)
 		return
@@ -157,6 +213,9 @@ func (review *audit) checkVerdict(line entry) {
 	case verdictHard:
 		if line.EnforcedBy == "" {
 			review.reject("%s: verdict hard needs enforced_by", line.ID)
+		}
+		if problem := enforcerProblem(line); problem != "" {
+			review.reject("%s: %s", line.ID, problem)
 		}
 	case verdictPass:
 		if line.Change == "" {
@@ -184,6 +243,9 @@ func (review *audit) define(line entry) {
 	if (line.LivesIn == "") == (line.LookedFor == "") {
 		review.reject("change %s: give lives_in, or looked_for when the mechanism was not found", line.Change)
 	}
+	if line.LivesIn != "" && line.Proof == "" {
+		review.reject("change %s: proof is empty; give a command that fails today and passes once it is built", line.Change)
+	}
 	if !slices.Contains(damages, line.Damage) {
 		review.reject("change %s: damage %q is not %s", line.Change, line.Damage, strings.Join(damages, " or "))
 	}
@@ -201,8 +263,8 @@ func (review *audit) settle() {
 }
 
 func (review *audit) settleCandidate(candidate *judged) {
-	if candidate.verdict == nil && candidate.InFence {
-		candidate.verdict = &entry{ID: candidate.ID, Verdict: verdictDropped}
+	if candidate.verdict == nil {
+		candidate.verdict = review.presetVerdict(candidate)
 	}
 	if candidate.verdict == nil {
 		review.reject("%s: no verdict (%s)", candidate.ID, candidate.At[0])
@@ -220,6 +282,28 @@ func (review *audit) settleCandidate(candidate *judged) {
 	holder.holds = append(holder.holds, candidate)
 }
 
+func (review *audit) presetVerdict(candidate *judged) *entry {
+	preset := &entry{
+		ID:           candidate.ID,
+		Verdict:      candidate.LedgerVerdict,
+		EnforcedBy:   candidate.EnforcedBy,
+		EnforcerFile: candidate.EnforcerFile,
+		EnforcerText: candidate.EnforcerText,
+	}
+	switch {
+	case preset.Verdict == verdictHard:
+		if problem := enforcerProblem(*preset); problem != "" {
+			review.reject("%s: the ledger calls it hard, but %s; give it a verdict", candidate.ID, problem)
+		}
+	case preset.Verdict != "":
+	case candidate.InFence:
+		preset.Verdict = verdictDropped
+	default:
+		return nil
+	}
+	return preset
+}
+
 func (review *audit) render() string {
 	review.rankChanges()
 	var verified, unverified []*change
@@ -231,8 +315,8 @@ func (review *audit) render() string {
 		unverified = append(unverified, ranked)
 	}
 	var page strings.Builder
-	writeChanges(&page, "Changes", verified)
-	writeChanges(&page, "Unverified mechanism", unverified)
+	review.writeChanges(&page, "Changes", verified)
+	review.writeChanges(&page, "Unverified mechanism", unverified)
 	review.writeAlreadyHard(&page)
 	review.writeCounts(&page)
 	return page.String()
@@ -242,11 +326,20 @@ func (review *audit) rankChanges() {
 	slices.SortStableFunc(review.changes, func(left, right *change) int {
 		return cmp.Or(
 			cmp.Compare(slices.Index(damages, left.Damage), slices.Index(damages, right.Damage)),
+			cmp.Compare(right.breaks(), left.breaks()),
 			cmp.Compare(len(right.holds), len(left.holds)),
 			cmp.Compare(right.emphasis(), left.emphasis()),
 			cmp.Compare(left.firstForm(), right.firstForm()),
 		)
 	})
+}
+
+func (ranked *change) breaks() int {
+	total := 0
+	for _, held := range ranked.holds {
+		total += held.breaks
+	}
+	return total
 }
 
 func (ranked *change) emphasis() int {
@@ -270,7 +363,7 @@ func (candidate *judged) cite() string {
 }
 
 // One item per line: a harness that cuts long tool output lines would cut a table row holding several constraints.
-func writeChanges(page *strings.Builder, title string, changes []*change) {
+func (review *audit) writeChanges(page *strings.Builder, title string, changes []*change) {
 	writeHeading(page, title, len(changes))
 	for index, ranked := range changes {
 		fmt.Fprintf(page, "%d. **%s**\n", index+1, oneLine(ranked.Build))
@@ -280,6 +373,10 @@ func writeChanges(page *strings.Builder, title string, changes []*change) {
 		for _, held := range ranked.holds {
 			fmt.Fprintf(page, "     - %s\n", held.cite())
 		}
+		if review.breaksCounted {
+			fmt.Fprintf(page, "   - Breaks recorded: %d\n", ranked.breaks())
+		}
+		writeField(page, "Proof", ranked.Proof)
 		writeField(page, "Prose after", ranked.ProseAfter)
 		writeField(page, "Bypass left", ranked.BypassLeft)
 	}

@@ -21,7 +21,7 @@ git clone https://github.com/alchimestre/toolify.git
 2. Install the `toolify` CLI from the clone. `$(go env GOPATH)/bin` must be on `PATH`.
 
 ```sh
-go install .
+go install ./cmd/toolify
 ```
 
 3. Register `skills/` with your agent.
@@ -48,14 +48,59 @@ Or narrow the target:
 toolify the agent definitions in agents/
 ```
 
+Or rank with recorded breaks, where `counts.json` is the `count --json` output of [rules-to-guards](https://github.com/RyanAlberts/best-of-Agent-Harnesses/tree/main/skills/rules-to-guards):
+
+```text
+toolify this project with the break counts in counts.json
+```
+
 ## CLI
 
-The skill runs both commands; the agent writes the verdicts between them.
+The skill runs `survey` and `report`; the agent writes the verdicts between them.
 
 | Command | Prints |
 |---|---|
 | `toolify survey [target...]` | One JSON record per line: instruction lines merged by text, tool lists, LLM call sites, enforcement paths |
-| `toolify report <survey> <verdicts>` | The ranked report, or every reason the verdicts were rejected |
+| `toolify report [-breaks <counts.json>] <survey> <verdicts>` | The ranked report, or every reason the verdicts were rejected |
+| `toolify ledger <survey> <verdicts>` | The verdicts keyed by line text |
+| `toolify check [ledger]` | An error for each hard constraint whose enforcer is gone |
+| `toolify score <survey> <verdicts> <reference>` | Agreement of the verdicts with a labels file or another run's ledger |
+
+## Ledger
+
+A ledger keeps the verdicts between runs. The next survey marks the lines it settles, and `toolify check` fails when the file that enforces a hard constraint is gone.
+
+1. Save it from the project root, surveyed as `.`, with the command the report prints under "Next run".
+
+```sh
+toolify ledger <survey> <verdicts> > toolify.ledger.jsonl
+```
+
+2. Commit `toolify.ledger.jsonl`.
+3. Run the check in CI.
+
+```sh
+toolify check
+```
+
+## Score a run
+
+1. Run the skill on the corpus.
+
+```text
+toolify testdata/corpus/project
+```
+
+2. Compare its verdicts with a reference.
+
+```sh
+toolify score <survey> <verdicts> testdata/corpus/labels.jsonl
+```
+
+| Reference | Measures |
+|---|---|
+| `testdata/corpus/labels.jsonl` | Agreement with the 56 labelled lines of the corpus |
+| The `toolify ledger` output of another run | Stability between two runs |
 
 ## How it works
 
@@ -99,10 +144,11 @@ The full tables, gates and report format are in [`skills/toolify/SKILL.md`](skil
 
 | Section | Holds |
 |---|---|
-| Changes | Ranked by damage of one violation: what to build, where it goes, the constraints it holds, the prose that can go, the bypass left |
+| Changes | Ranked by damage of one violation, then by recorded breaks: what to build, where it goes, the constraints it holds, the command that proves it, the prose that can go, the bypass left |
 | Unverified mechanism | Passes whose enforcement point was not found in the project or the harness docs |
 | Already hard | Rules something already enforces; their prose can shrink to one line |
 | Counts | Listed = dropped + kept as prose + already hard + passed |
+| Next run | The command that saves the verdicts as the ledger |
 
 ## Compared with
 
@@ -113,13 +159,16 @@ The full tables, gates and report format are in [`skills/toolify/SKILL.md`](skil
 | [misfire](https://github.com/ek33450505/misfire) | `CLAUDE.md` + session history | Hooks for the rules agents break most |
 | toolify | Skills, agent definitions, instruction files, LLM calls in code | Tool lists, schemas, scripts, project code, hooks, validators, CI checks |
 
-Use one of the first three when you want a working hook today or violation counts from your sessions; toolify reads no session history.
+Use one of the first three when you want a working hook today or violation counts from your sessions; toolify counts no breaks itself and ranks with the counts of rules-to-guards when given them.
 
 ## Limits
 
 - Reports only: it builds nothing and edits nothing.
-- A rule without a marker word (`never`, `must`, `only`, …) is not listed.
+- A rule without a marker word (`never`, `must`, `only`, …) is listed only as a list item that starts with an imperative verb or `No`.
+- A prompt outside Markdown is read only in a `prompt/` or `prompts/` directory, or when its file name contains `prompt`.
 - LLM calls through a house wrapper or an SDK the survey does not name are missed unless the request names the wrapper.
-- A rule the model never breaks ranks like one it breaks daily.
+- Without a break-count file, a rule the model never breaks ranks like one it breaks daily.
+- A break count reaches a rule through its `source` file and line: a line that moved since the count scores 0.
+- The ledger stores paths as surveyed: create it from the project root.
 - Harness mechanisms are verified per harness: a hard form found only in another harness's docs goes under "Unverified mechanism".
-- Status: experimental; tested by hand on three projects.
+- Status: experimental. Two runs on the corpus agreed with 55 of its 56 labels and with each other on every verdict; they named the same hard form for 30 of 34 shared passes.

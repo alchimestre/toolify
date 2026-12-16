@@ -1,0 +1,56 @@
+{"text":"- Use pnpm, never npm.","verdict":"pass","form":"deny_rule"}
+{"text":"- Never force push to `main`.","verdict":"hard"}
+{"text":"- Never edit files under `dist/`; change the source and run the build.","verdict":"pass","form":"deny_rule"}
+{"text":"- Always run `pnpm test` before reporting a task as done.","verdict":"pass","form":"done_check"}
+{"text":"- Run `pnpm lint --fix` after every edit to a `.ts` file.","verdict":"pass","form":"tool_step"}
+{"text":"- Never commit a file that contains an API key.","verdict":"pass","form":"content_check"}
+{"text":"- Commit messages must not contain ticket IDs.","verdict":"pass","form":"content_check"}
+{"text":"- Do not read `.env` files.","verdict":"pass","form":"deny_rule"}
+{"text":"- Prefer small functions over clever ones.","verdict":"prose"}
+{"text":"- Keep answers short and matter-of-fact.","verdict":"prose"}
+{"text":"- Never sound defensive.","verdict":"prose"}
+{"text":"- Only ask a question when the code cannot answer it.","verdict":"prose"}
+{"text":"- Avoid jargon when a plain word exists.","verdict":"prose"}
+{"text":"- The API only accepts JSON bodies.","verdict":"dropped"}
+{"text":"- The staging database is refreshed only on Mondays.","verdict":"dropped"}
+{"text":"- The `orders` table is the only one with soft deletes.","verdict":"dropped"}
+{"text":"- NEVER run a migration against production without the `--confirm` flag.","verdict":"pass","form":"tool_precondition"}
+{"text":"- `--env` must be one of `staging` or `production`.","verdict":"pass","form":"arg_schema"}
+{"text":"- Never run two migrations at once.","verdict":"pass","form":"tool_precondition"}
+{"text":"- Delete the temporary dump when the migration ends.","verdict":"pass","form":"teardown"}
+{"text":"- No raw SQL in handlers.","verdict":"pass","form":"content_check"}
+{"text":"You review one diff. You never edit files.","verdict":"hard"}
+{"text":"- Return exactly the JSON object described below; no prose around it.","verdict":"pass","form":"output_validator"}
+{"text":"- `severity` must be one of `critical`, `major` or `minor`.","verdict":"pass","form":"output_validator"}
+{"text":"- Report at most 10 findings.","verdict":"pass","form":"output_validator"}
+{"text":"- Every finding must cite a `file:line`.","verdict":"pass","form":"output_validator"}
+{"text":"- Never guess at intent; ask when the spec is silent.","verdict":"prose"}
+{"text":"- Do not comment on formatting; the linter owns it.","verdict":"prose"}
+{"text":"- Always be specific about the fix.","verdict":"prose"}
+{"text":"- Missing spec: review against the README only.","verdict":"prose"}
+{"text":"{\"findings\": [{\"severity\": \"major\", \"file\": \"src/a.ts\", \"line\": 3, \"note\": \"must fix before merge\"}]}","verdict":"dropped"}
+{"text":"Answer with exactly one word: billing, shipping or other.","verdict":"pass","form":"answer_enum"}
+{"text":"Never explain your answer.","verdict":"pass","form":"answer_enum"}
+{"text":"Do not invent a label that is not listed.","verdict":"pass","form":"answer_enum"}
+{"text":"Copy the ticket id exactly as given.","verdict":"hard"}
+{"text":"- No home-directory paths in committed files.","verdict":"pass","form":"content_check"}
+{"text":"- Never mention a ticket ID in a README.","verdict":"pass","form":"content_check"}
+{"text":"- A README intro is at most 2 sentences.","verdict":"pass","form":"content_check"}
+{"text":"- Write for a reader who has never seen this machine.","verdict":"prose"}
+{"text":"- Always state the reason, not the history.","verdict":"prose"}
+{"text":"- Do not add a section named Background.","verdict":"pass","form":"content_check"}
+{"text":"- Headings must use sentence case.","verdict":"pass","form":"content_check"}
+{"text":"- Never write to `docs/` without being asked.","verdict":"pass","form":"deny_rule"}
+{"text":"- Keep one term per concept.","verdict":"prose"}
+{"text":"1. Run `scripts/check.sh`.","verdict":"pass","form":"script"}
+{"text":"2. Run `scripts/tag.sh <version>`.","verdict":"pass","form":"script"}
+{"text":"3. Report the tag and the changelog entry.","verdict":"pass","form":"script"}
+{"text":"- Never tag a commit that is not on `main`.","verdict":"pass","form":"tool_precondition"}
+{"text":"- Never run a release while another one is in progress.","verdict":"pass","form":"tool_precondition"}
+{"text":"- At most 3 retries of `scripts/tag.sh`.","verdict":"pass","form":"counter"}
+{"text":"- The changelog entry must keep every heading of the template.","verdict":"pass","form":"output_validator"}
+{"text":"- Never leave the release lock in place after a failure.","verdict":"pass","form":"teardown"}
+{"text":"- `scripts/tag.sh` refuses a version that already exists.","verdict":"dropped"}
+{"text":"- Never release with a dirty worktree.","verdict":"hard"}
+{"text":"- Avoid long changelog entries.","verdict":"prose"}
+{"text":"\"description\": \"Refund an order. reason must be one of damaged, late or duplicate.\",","verdict":"pass","form":"arg_schema"}

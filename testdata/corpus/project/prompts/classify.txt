@@ -1,0 +1,6 @@
+You label one support ticket.
+
+Answer with exactly one word: billing, shipping or other.
+Never explain your answer.
+Do not invent a label that is not listed.
+Copy the ticket id exactly as given.
