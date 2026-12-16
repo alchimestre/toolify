@@ -10,6 +10,7 @@ An agent skill that finds every result a model is told to get right — a must/n
 |---|---|
 | An agent that loads skills (omp, Claude Code, Codex, …) | — |
 | `rg` (ripgrep) | `brew install ripgrep` |
+| `go` 1.24 or newer | `brew install go` |
 
 1. Clone the repo.
 
@@ -17,7 +18,13 @@ An agent skill that finds every result a model is told to get right — a must/n
 git clone https://github.com/alchimestre/toolify.git
 ```
 
-2. Register `skills/` with your agent.
+2. Install the `toolify` CLI from the clone. `$(go env GOPATH)/bin` must be on `PATH`.
+
+```sh
+go install .
+```
+
+3. Register `skills/` with your agent.
 
 | Agent | Step |
 |---|---|
@@ -25,7 +32,7 @@ git clone https://github.com/alchimestre/toolify.git
 | Claude Code | Symlink `skills/toolify` into `~/.claude/skills/` |
 | Others | Point the agent's skill directory at `skills/` |
 
-3. Start a new session.
+4. Start a new session.
 
 ## Use
 
@@ -40,6 +47,15 @@ Or narrow the target:
 ```text
 toolify the agent definitions in agents/
 ```
+
+## CLI
+
+The skill runs both commands; the agent writes the verdicts between them.
+
+| Command | Prints |
+|---|---|
+| `toolify survey [target...]` | One JSON record per line: instruction lines merged by text, tool lists, LLM call sites, enforcement paths |
+| `toolify report <survey> <verdicts>` | The ranked report, or every reason the verdicts were rejected |
 
 ## How it works
 
@@ -103,7 +119,7 @@ Use one of the first three when you want a working hook today or violation count
 
 - Reports only: it builds nothing and edits nothing.
 - A rule without a marker word (`never`, `must`, `only`, …) is not listed.
-- LLM calls through a house wrapper or an SDK the pattern does not name are missed until the wrapper's name is added to the step 2 pattern.
+- LLM calls through a house wrapper or an SDK the survey does not name are missed unless the request names the wrapper.
 - A rule the model never breaks ranks like one it breaks daily.
 - Harness mechanisms are verified per harness: a hard form found only in another harness's docs goes under "Unverified mechanism".
 - Status: experimental; tested by hand on three projects.
