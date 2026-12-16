@@ -52,7 +52,7 @@ Each line of `survey.jsonl` is one record:
 {"change":"lock","build":"`run` takes a lock file and refuses a second pass","lives_in":"src/cli.py run","proof":"src/cli.py run & src/cli.py run","damage":"reversible","prose_after":"SKILL.md:41 and agent.md:12 go","bypass_left":"a pass started outside the CLI"}
 ```
 
-9. Run the report and print its output unchanged. It rejects verdicts that do not add up and names each problem: fix the file and rerun. The request gives a break-count file (the `count --json` output of rules-to-guards): add `-breaks <file>` before the two paths.
+9. Run the report from the project root, where the `at` paths resolve, and print its output unchanged. It rejects verdicts that do not add up and names each problem: fix the file and rerun. The request gives a break-count file (the `count --json` output of rules-to-guards): add `-breaks <file>` before the two paths.
 
 ```sh
 toolify report <work>/survey.jsonl <work>/verdicts.jsonl

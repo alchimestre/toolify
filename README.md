@@ -56,7 +56,7 @@ toolify this project with the break counts in counts.json
 
 ## CLI
 
-The skill runs `survey` and `report`; the agent writes the verdicts between them.
+The skill runs `survey` and `report`; the agent writes the verdicts between them. Run both from the project root: `report` resolves each `enforcer_file` against the current directory.
 
 | Command | Prints |
 |---|---|
@@ -171,5 +171,5 @@ Use one of the first three when you want a working hook today or violation count
 - A break count reaches a rule through its `source` file and line: a line that moved since the count scores 0.
 - An enforcer outside the project directory is stored as written: `toolify check` finds it on that machine only.
 - Harness mechanisms are verified per harness: a hard form found only in another harness's docs goes under "Unverified mechanism".
-- Status: experimental. Two runs on the corpus gave the same verdict on all 56 lines and the same `form` on 30 of 34 shared passes.
+- Status: experimental. Two runs on the corpus gave the same verdict on all 56 lines and the same `form` on 30 of 34 shared passes. One run on a 139-candidate agent project listed 9 changes, 5 unverified, 41 already hard.
 - The corpus labels were corrected from those two runs: their agreement with the labels (55 of 56) is not a held-out score.
